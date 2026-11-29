@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import {
   usePlatformTenants,
+  usePlatformMerchantSales,
   usePlatformSubscriptionsDue,
   useChargeSubscription,
 } from "@/data/platform";
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/table";
 import { formatZAR } from "@/lib/format";
 import type { TenantRow } from "@/lib/supabase";
+import type { MerchantSales } from "@/data/platform";
 
 export const Route = createFileRoute("/platform/merchants")({
   component: MerchantsPage,
@@ -37,8 +39,56 @@ const BILLING_BADGE: Record<
   cancelled: "secondary",
 };
 
+/**
+ * Order and sales columns for one merchant. "Sales" counts paid and
+ * fulfilled orders only; the Orders cell shows paid / all (with pending).
+ */
+function SalesCells({
+  s,
+  loading,
+  failed,
+}: {
+  s: MerchantSales | undefined;
+  loading: boolean;
+  failed: boolean;
+}) {
+  if (loading || failed) {
+    return (
+      <TableCell colSpan={4} className="text-xs text-muted text-center">
+        {failed ? "Sales unavailable" : "…"}
+      </TableCell>
+    );
+  }
+  if (!s) {
+    return (
+      <>
+        <TableCell className="text-right font-mono text-xs">0</TableCell>
+        <TableCell className="text-right font-mono text-xs">{formatZAR(0)}</TableCell>
+        <TableCell className="text-right font-mono text-xs">{formatZAR(0)}</TableCell>
+        <TableCell className="font-mono text-xs text-muted">No orders</TableCell>
+      </>
+    );
+  }
+  return (
+    <>
+      <TableCell className="text-right font-mono text-xs">
+        {s.ordersPaid} / {s.ordersTotal}
+        {s.ordersPending > 0 && (
+          <div className="text-[10px] text-muted">{s.ordersPending} pending</div>
+        )}
+      </TableCell>
+      <TableCell className="text-right font-mono text-xs">{formatZAR(s.paid)}</TableCell>
+      <TableCell className="text-right font-mono text-xs">{formatZAR(s.paid30d)}</TableCell>
+      <TableCell className="font-mono text-xs">
+        {s.lastOrderAt ? new Date(s.lastOrderAt).toLocaleDateString() : "—"}
+      </TableCell>
+    </>
+  );
+}
+
 function MerchantsPage() {
   const { data: tenants = [], isLoading: loadingTenants } = usePlatformTenants();
+  const { data: sales, isLoading: loadingSales, error: salesError } = usePlatformMerchantSales();
 
   const counts = tenants.reduce<Record<string, number>>((acc, t) => {
     acc[t.billing_state] = (acc[t.billing_state] ?? 0) + 1;
@@ -65,6 +115,10 @@ function MerchantsPage() {
               <TableHead>Plan</TableHead>
               <TableHead>Billing state</TableHead>
               <TableHead>Trial ends</TableHead>
+              <TableHead className="text-right">Orders</TableHead>
+              <TableHead className="text-right">Sales</TableHead>
+              <TableHead className="text-right">Last 30 days</TableHead>
+              <TableHead>Last order</TableHead>
               <TableHead>PayFast</TableHead>
               <TableHead>Signed up</TableHead>
               <TableHead />
@@ -73,14 +127,14 @@ function MerchantsPage() {
           <TableBody>
             {loadingTenants && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted text-sm py-8">
+                <TableCell colSpan={11} className="text-center text-muted text-sm py-8">
                   Loading…
                 </TableCell>
               </TableRow>
             )}
             {!loadingTenants && tenants.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted text-sm py-8">
+                <TableCell colSpan={11} className="text-center text-muted text-sm py-8">
                   No tenants yet.
                 </TableCell>
               </TableRow>
@@ -100,6 +154,7 @@ function MerchantsPage() {
                 <TableCell className="font-mono text-xs">
                   {t.trial_ends_at ? new Date(t.trial_ends_at).toLocaleDateString() : "—"}
                 </TableCell>
+                <SalesCells s={sales?.[t.id]} loading={loadingSales} failed={!!salesError} />
                 <TableCell>
                   {t.payfast_enabled ? (
                     <Badge variant="default">On</Badge>
@@ -186,14 +241,14 @@ function BillingRunSection() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted text-sm py-8">
+                <TableCell colSpan={11} className="text-center text-muted text-sm py-8">
                   Loading…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && subscriptions.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted text-sm py-8">
+                <TableCell colSpan={11} className="text-center text-muted text-sm py-8">
                   No merchants have signed up for billing yet.
                 </TableCell>
               </TableRow>

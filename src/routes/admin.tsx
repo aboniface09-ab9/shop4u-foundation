@@ -22,7 +22,7 @@ import {
 import { useThemeStore } from "@/store/theme";
 import { useAuthLoading, useAuthStore, useIsAuthenticated, signOut } from "@/store/auth";
 import { useIsPlatformAdmin } from "@/data/platform";
-import { useTenant } from "@/store/tenant";
+import { useTenant, useTenantError } from "@/store/tenant";
 
 export const Route = createFileRoute("/admin")({
   component: AdminLayout,
@@ -42,6 +42,7 @@ function AdminLayout() {
   const logoUrl = useThemeStore((s) => s.logoUrl);
   const user = useAuthStore((s) => s.user);
   const tenant = useTenant();
+  const tenantError = useTenantError();
   const isAuthed = useIsAuthenticated();
   const authLoading = useAuthLoading();
   const navigate = useNavigate();
@@ -75,6 +76,31 @@ function AdminLayout() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-bg text-muted text-sm">
         Checking session…
+      </div>
+    );
+  }
+
+  // Don't render any merchant page until the signed-in user's OWN store has
+  // loaded — otherwise pages would briefly query whatever tenant was loaded
+  // before (see useTenantBootstrap in src/store/tenant.ts).
+  if (!tenant || tenantError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-bg px-4">
+        <div className="max-w-sm text-center text-sm text-muted">
+          {tenantError ? (
+            <>
+              <p>We couldn't load your store: {tenantError}</p>
+              <button
+                onClick={handleSignOut}
+                className="mt-4 font-mono text-[10px] uppercase tracking-[0.2em] text-muted hover:text-text"
+              >
+                Sign out
+              </button>
+            </>
+          ) : (
+            "Loading your store…"
+          )}
+        </div>
       </div>
     );
   }
