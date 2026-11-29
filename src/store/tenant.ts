@@ -27,12 +27,17 @@ import { useAuthStore } from "@/store/auth";
  */
 type TenantState = {
   tenant: TenantRow | null;
+  /** Set when the tenant lookup failed (e.g. the signed-in user has no store). */
+  tenantError: string | null;
   setTenant: (t: TenantRow | null) => void;
+  setTenantError: (e: string | null) => void;
 };
 
 export const useTenantStore = create<TenantState>((set) => ({
   tenant: null,
+  tenantError: null,
   setTenant: (tenant) => set({ tenant }),
+  setTenantError: (tenantError) => set({ tenantError }),
 }));
 
 /**
@@ -91,14 +96,28 @@ export function useTenantQuery(slug: string, isAdmin: boolean) {
 export function useTenantBootstrap(slug: string, isAdmin: boolean) {
   const { data: tenant, isLoading, error } = useTenantQuery(slug, isAdmin);
   const setTenant = useTenantStore((s) => s.setTenant);
+  const setTenantError = useTenantStore((s) => s.setTenantError);
   const setStoreName = useThemeStore((s) => s.setStoreName);
   const setLogoMark = useThemeStore((s) => s.setLogoMark);
   const setLogoUrl = useThemeStore((s) => s.setLogoUrl);
   const setTheme = useThemeStore((s) => s.setTheme);
   const setColors = useThemeStore((s) => s.setColors);
 
+  // Mirror the CURRENT query's result, including "nothing yet". Bug fixed
+  // 2026-11-29: this used to return early while the query was loading, so the
+  // previous tenant stayed in the store. Signing in on portal.youcommerce.co.za
+  // loads the fallback tenant (Foundry) on /login; on entering /admin the query
+  // switches to the user's own tenant, and until that resolved (or forever, if
+  // it failed) every admin page fetched Foundry's orders and products.
   useEffect(() => {
-    if (!tenant) return;
+    setTenantError(error ? (error as Error).message : null);
+  }, [error, setTenantError]);
+
+  useEffect(() => {
+    if (!tenant) {
+      setTenant(null);
+      return;
+    }
     setTenant(tenant);
     if (tenant.store_name) setStoreName(tenant.store_name);
     if (tenant.logo_mark) setLogoMark(tenant.logo_mark);
@@ -119,3 +138,4 @@ export function useTenantBootstrap(slug: string, isAdmin: boolean) {
 /** Convenience selectors. */
 export const useTenant = () => useTenantStore((s) => s.tenant);
 export const useTenantId = () => useTenantStore((s) => s.tenant?.id ?? null);
+export const useTenantError = () => useTenantStore((s) => s.tenantError);

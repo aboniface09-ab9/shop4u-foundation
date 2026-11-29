@@ -53,6 +53,59 @@ export function usePlatformTenants() {
   });
 }
 
+/**
+ * Per-merchant order and sales totals (aggregates only, no customer details),
+ * from the platform_merchant_sales() database function. The function itself
+ * refuses anyone not on platform_admins, so this IS the security boundary,
+ * unlike usePlatformTenants above. Sales = paid + fulfilled orders.
+ */
+export type MerchantSales = {
+  ordersTotal: number;
+  ordersPending: number;
+  ordersPaid: number;
+  ordersRefunded: number;
+  paid: number; // ZAR
+  paid30d: number; // ZAR
+  firstOrderAt: string | null;
+  lastOrderAt: string | null;
+};
+
+type MerchantSalesRow = {
+  tenant_id: string;
+  orders_total: number;
+  orders_pending: number;
+  orders_paid: number;
+  orders_refunded: number;
+  paid_cents: number;
+  paid_cents_30d: number;
+  first_order_at: string | null;
+  last_order_at: string | null;
+};
+
+export function usePlatformMerchantSales() {
+  return useQuery({
+    queryKey: ["platform-merchant-sales"],
+    queryFn: async (): Promise<Record<string, MerchantSales>> => {
+      const { data, error } = await supabase.rpc("platform_merchant_sales");
+      if (error) throw error;
+      const out: Record<string, MerchantSales> = {};
+      for (const r of (data ?? []) as MerchantSalesRow[]) {
+        out[r.tenant_id] = {
+          ordersTotal: Number(r.orders_total),
+          ordersPending: Number(r.orders_pending),
+          ordersPaid: Number(r.orders_paid),
+          ordersRefunded: Number(r.orders_refunded),
+          paid: Number(r.paid_cents) / 100,
+          paid30d: Number(r.paid_cents_30d) / 100,
+          firstOrderAt: r.first_order_at,
+          lastOrderAt: r.last_order_at,
+        };
+      }
+      return out;
+    },
+  });
+}
+
 // =========================================================================
 // Subscription billing-run — merchants paying THEIR YouCommerce fee.
 // See payfast-subscription-billing-brief.md. NOT tested end-to-end yet
@@ -90,7 +143,8 @@ export function usePlatformSubscriptionsDue() {
     queryKey: ["platform-subscriptions-due"],
     queryFn: async (): Promise<PlatformSubscriptionRow[]> => {
       const res = await fetch("/api/platform/subscriptions-due", { headers: await authHeader() });
-      if (!res.ok) throw new Error(`Failed to load subscriptions: ${res.status} ${await res.text()}`);
+      if (!res.ok)
+        throw new Error(`Failed to load subscriptions: ${res.status} ${await res.text()}`);
       const { subscriptions } = (await res.json()) as { subscriptions: PlatformSubscriptionRow[] };
       return subscriptions;
     },
